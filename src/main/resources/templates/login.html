@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f7fb;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+        }
+        .card {
+            width: 380px;
+            background: #fff;
+            padding: 32px;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            margin: 0 0 20px 0;
+            font-size: 26px;
+        }
+        .alert {
+            padding: 12px 14px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+        .alert-error {
+            background: #fdecec;
+            color: #b42318;
+        }
+        .alert-success {
+            background: #ecfdf3;
+            color: #027a48;
+        }
+        label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px;
+            margin-bottom: 16px;
+            border: 1px solid #d0d5dd;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            border: 0;
+            border-radius: 8px;
+            background: #2563eb;
+            color: #fff;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #1d4ed8;
+        }
+        .hint {
+            margin-top: 12px;
+            color: #667085;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>Sign in</h1>
+
+    <div class="alert alert-error" th:if="${param.error}">
+        <span th:if="${param.error[0] == 'member_not_allowed'}">Member accounts are not allowed to sign in here.</span>
+        <span th:if="${param.error[0] == 'account_suspended'}">Your account is suspended. Please contact the administrator.</span>
+        <span th:if="${param.error[0] == 'account_deactivated'}">Your account is deactivated. Please contact the administrator.</span>
+        <span th:if="${param.error[0] != 'member_not_allowed' and param.error[0] != 'account_suspended' and param.error[0] != 'account_deactivated'}">Invalid username or password. Please try again.</span>
+    </div>
+
+    <div class="alert alert-success" th:if="${param.logout}">
+        You have been logged out successfully.
+    </div>
+
+    <form th:action="@{/login}" method="post">
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" required>
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+        <button type="submit">Login</button>
+    </form>
+
+    <div class="hint">Use your admin credentials to continue.</div>
+</div>
+</body>
+</html>
