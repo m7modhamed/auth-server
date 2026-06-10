@@ -31,4 +31,5 @@ logging:
 
 app:
   token:
-    access-token-validity: 30 # Access token validity in minutes
+    access-token-validity: 1 # Access token validity in minutes
+    refresh-token-validity: 60 # Refresh token validity in minutes (short-lived, rotated on each use)
