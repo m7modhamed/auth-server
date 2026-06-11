@@ -1,14 +1,7 @@
-//    @Bean
-//    public TokenSettings tokenSettings() {
-//        return TokenSettings.builder()
-//                .accessTokenTimeToLive(Duration.ofMinutes(accessTokenValidity))
-//                .refreshTokenTimeToLive(Duration.ofDays(30))
-//                .reuseRefreshTokens(false) // important (rotation)
-//                .build();
-//    }
-
 package com.livin.journey.authserver.security;
 
+import com.livin.journey.authserver.security.mobile.OAuth2NativeLoginAuthenticationConverter;
+import com.livin.journey.authserver.security.mobile.OAuth2NativeLoginAuthenticationProvider;
 import com.livin.journey.authserver.security.oauth2.PublicClientRefreshTokenAuthenticationConverter;
 import com.livin.journey.authserver.security.oauth2.PublicClientRefreshTokenAuthenticationProvider;
 import com.livin.journey.authserver.security.oauth2.PublicClientRefreshTokenGenerator;
@@ -19,13 +12,18 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.server.authorization.InMemoryOAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
@@ -33,6 +31,7 @@ import org.springframework.security.oauth2.server.authorization.client.InMemoryR
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
@@ -61,58 +60,38 @@ public class AuthorizationServerConfig {
     @Value("${app.token.refresh-token-validity:60}")
     private long refreshTokenValidity;
 
-
-//    @Bean
-//    @Order(1)
-//    public SecurityFilterChain authorizationServerSecurityFilterChain(
-//            HttpSecurity http,
-//            RegisteredClientRepository registeredClientRepository,
-//            OAuth2AuthorizationService authorizationService,
-//            OAuth2TokenGenerator<?> tokenGenerator) throws Exception {
-//
-//        OAuth2AuthorizationServerConfigurer authorizationServerConfigurer =
-//                OAuth2AuthorizationServerConfigurer.authorizationServer();
-//
-//        // Register the custom grant converter and provider
-//        authorizationServerConfigurer.tokenEndpoint(tokenEndpoint -> tokenEndpoint
-//                .accessTokenRequestConverter(new MobilePasswordAuthenticationConverter())
-//                .authenticationProvider(new MobilePasswordAuthenticationProvider(
-//                        http.getSharedObject(AuthenticationManager.class),
-//                        authorizationService,
-//                        tokenGenerator))
-//        );
-//
-//        RequestMatcher endpointsMatcher = authorizationServerConfigurer.getEndpointsMatcher();
-//
-//        http.securityMatcher(endpointsMatcher)
-//                .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
-//                .with(authorizationServerConfigurer, configurer -> configurer.oidc(Customizer.withDefaults())
-//                        .clientAuthentication(clientAuthentication -> clientAuthentication
-//                                .authenticationConverter(new PublicClientRefreshTokenAuthenticationConverter())
-//                                .authenticationProvider(new PublicClientRefreshTokenAuthenticationProvider(registeredClientRepository))));
-//
-//        http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED));
-//        http.cors(Customizer.withDefaults());
-//        http.csrf(csrf -> csrf.ignoringRequestMatchers(endpointsMatcher));
-//        http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
-//
-//        return http.build();
-//    }
-
     @Bean
     @Order(1)
-    public SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
-                                                                      RegisteredClientRepository registeredClientRepository) throws Exception {
+    public SecurityFilterChain authorizationServerSecurityFilterChain(
+            HttpSecurity http,
+            RegisteredClientRepository registeredClientRepository,
+            // 1. Inject the required Spring security components for the custom provider
+            OAuth2AuthorizationService authorizationService,
+            OAuth2TokenGenerator<?> tokenGenerator,
+            AuthenticationManager authenticationManager) throws Exception {
+
         OAuth2AuthorizationServerConfigurer authorizationServerConfigurer = OAuth2AuthorizationServerConfigurer.authorizationServer();
         RequestMatcher endpointsMatcher = authorizationServerConfigurer.getEndpointsMatcher();
 
         http.securityMatcher(endpointsMatcher)
-                .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
-                .with(authorizationServerConfigurer, configurer -> configurer.oidc(Customizer.withDefaults())
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers("/oauth2/token").permitAll()
+                        .anyRequest().authenticated())
+                .with(authorizationServerConfigurer, configurer -> configurer
+                        .oidc(Customizer.withDefaults())
+
+                        // 2. Configure the Token Endpoint to recognize your native login request
+                        .tokenEndpoint(tokenEndpoint -> tokenEndpoint
+                                .accessTokenRequestConverter(new OAuth2NativeLoginAuthenticationConverter())
+                                .authenticationProvider(new OAuth2NativeLoginAuthenticationProvider(
+                                        authorizationService, tokenGenerator, registeredClientRepository, authenticationManager))
+                        )
+
                         .clientAuthentication(clientAuthentication -> clientAuthentication
                                 .authenticationConverter(new PublicClientRefreshTokenAuthenticationConverter())
                                 .authenticationProvider(
                                         new PublicClientRefreshTokenAuthenticationProvider(registeredClientRepository))));
+
         http.sessionManagement(session -> session
                 .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
         );
@@ -121,7 +100,50 @@ public class AuthorizationServerConfig {
         http.exceptionHandling(
                 exceptions -> exceptions.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login")));
         http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
+
         return http.build();
+    }
+
+//    @Bean
+//    @Order(1)
+//    public SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http,
+//                                                                      RegisteredClientRepository registeredClientRepository) throws Exception {
+//        OAuth2AuthorizationServerConfigurer authorizationServerConfigurer = OAuth2AuthorizationServerConfigurer.authorizationServer();
+//        RequestMatcher endpointsMatcher = authorizationServerConfigurer.getEndpointsMatcher();
+//        http.securityMatcher(endpointsMatcher)
+//                .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
+//                .with(authorizationServerConfigurer, configurer -> configurer.oidc(Customizer.withDefaults())
+//                        .clientAuthentication(clientAuthentication -> clientAuthentication
+//                                .authenticationConverter(new PublicClientRefreshTokenAuthenticationConverter())
+//                                .authenticationProvider(
+//                                        new PublicClientRefreshTokenAuthenticationProvider(registeredClientRepository))));
+//        http.sessionManagement(session -> session
+//                .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+//        );
+//        http.cors(Customizer.withDefaults());
+//        http.csrf(csrf -> csrf.ignoringRequestMatchers(endpointsMatcher));
+//        http.exceptionHandling(
+//                exceptions -> exceptions.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint("/login")));
+//        http.oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
+//        return http.build();
+//    }
+
+    @Bean
+    public OAuth2AuthorizationService authorizationService() {
+        // For local/testing development. Use JdbcOAuth2AuthorizationService in production.
+        return new InMemoryOAuth2AuthorizationService();
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(
+            UserDetailsService userDetailsService,
+            PasswordEncoder passwordEncoder) {
+
+        DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider();
+        authenticationProvider.setUserDetailsService(userDetailsService);
+        authenticationProvider.setPasswordEncoder(passwordEncoder);
+
+        return new ProviderManager(authenticationProvider);
     }
 
     @Bean
@@ -143,28 +165,33 @@ public class AuthorizationServerConfig {
                 .scope("email")
                 .scope("offline_access")
                 .tokenSettings(TokenSettings.builder()
-                        .accessTokenTimeToLive(Duration.ofMinutes(1))
+                        .accessTokenTimeToLive(Duration.ofMinutes(accessTokenValidity))
                         .refreshTokenTimeToLive(Duration.ofMinutes(refreshTokenValidity))
                         .reuseRefreshTokens(false) // IMPORTANT: enables rotation
                         .build())
                 .build();
 
-        RegisteredClient mobileApp = RegisteredClient.withId(UUID.randomUUID().toString())
-                .clientId("mobile-app")
-                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE) // Public Client
-                .authorizationGrantType(new AuthorizationGrantType("mobile_password")) // Allowed to use native login
-                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN) // Allowed to use refresh token
-                .scope("openid")
-                .scope("profile")
+        RegisteredClient mobileNativeClient = RegisteredClient.withId(UUID.randomUUID().toString())
+                .clientId("mobile-native-app")
+                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE) // Public client
+                // Define your custom grant type string
+                .authorizationGrantType(new AuthorizationGrantType("native-login"))
+                .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+                .redirectUri("myapp://oauth2/callback") // Still good practice to keep
+                .scope(OidcScopes.OPENID)
+                .scope("read")
                 .tokenSettings(TokenSettings.builder()
-                        .accessTokenTimeToLive(Duration.ofMinutes(15))
-                        .refreshTokenTimeToLive(Duration.ofDays(60))
-                        .reuseRefreshTokens(false) // Enables Refresh Token Rotation
+                        .accessTokenTimeToLive(Duration.ofMinutes(accessTokenValidity)) // Short lifespan for security
+                        .refreshTokenTimeToLive(Duration.ofDays(refreshTokenValidity))   // Long lifespan for mobile usability
+                        .reuseRefreshTokens(false)                    // FALSE activates Refresh Token Rotation!
+                        .build())
+                .clientSettings(ClientSettings.builder()
+                        .requireProofKey(true)                         // Mandates PKCE constraints
                         .build())
                 .build();
 
 
-        return new InMemoryRegisteredClientRepository(spaClient, mobileApp);
+        return new InMemoryRegisteredClientRepository(spaClient, mobileNativeClient);
     }
 
     @Bean
